@@ -30,9 +30,13 @@ jobs:
     env:
       COMPOSE_URL: https://${{ github.token }}@raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/docker-compose.yml
     steps:
+      # Cloudsmith stopped serving the Infisical CLI on 2026-09-16,
+      # its apt repo moved to artifacts-cli.infisical.com.
+      # `shell: bash` adds pipefail: a failed download fails this step.
       - name: Add infisical repository
-        run: curl -1sLf 'https://dl.cloudsmith.io/public/infisical/infisical-cli/setup.deb.sh' | sudo -E bash
-      - uses: awalsh128/cache-apt-pkgs-action@latest
+        shell: bash
+        run: curl -1sLf 'https://artifacts-cli.infisical.com/setup.deb.sh' | sudo bash
+      - uses: awalsh128/cache-apt-pkgs-action@v2
         with:
           packages: openvpn openvpn-systemd-resolved infisical
           version: 1.0
@@ -45,7 +49,7 @@ jobs:
           client_key: ${{ secrets.OVPN_CLIENT_KEY }}
       ## Finish  section with VPN connections
       - name: Log in to Docker Hub
-        uses: docker/login-action@v3
+        uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.repository_owner }}
@@ -56,14 +60,15 @@ jobs:
           INFISICAL_DISABLE_UPDATE_CHECK: true
         run: |
           curl --fail -s "$COMPOSE_URL" > docker-compose.yml
-          docker compose pull integration-checker    
+          docker compose pull integration-checker
           infisical run --env=integration-testing --path=/realtime-changes-event-sender -- docker compose run --rm integration-checker
 
       - name: Docker down
-        if: always()
+        # skip when the job failed before docker-compose.yml was downloaded
+        if: always() && hashFiles('docker-compose.yml') != ''
         run: docker compose down --volumes --timeout 30
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         if: always()
         with:
           name: Check results
