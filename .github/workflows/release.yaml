@@ -1,0 +1,25 @@
+name: Release
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['main']
+    paths:
+      - "**.go"
+      - go.mod
+      - go.sum
+
+jobs:
+  release:
+    permissions:
+      contents: read
+      packages: write
+    uses: kneu-messenger-pigeon/github-workflows/.github/workflows/release.yaml@main
+    secrets: inherit
+    with:
+      test-coverage-threshold: 0
+
+  run-integration-check:
+    needs: release
+    uses: ./.github/workflows/run-browser-integration-tests.yaml
+    secrets: inherit

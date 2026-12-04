@@ -1,0 +1,89 @@
+name: Run browser integration test
+
+on:
+  schedule:
+    - cron: '40 0 * 3-6,10-12 MON'
+  workflow_dispatch:
+  workflow_call:
+    secrets:
+      OVPN_CLIENT_KEY:
+        required: true
+      INFISICAL_TOKEN:
+        required: true
+  repository_dispatch:
+    types:
+      - realtime-capture-deployed
+
+concurrency:
+  group: run-integration-check
+  cancel-in-progress: false
+
+jobs:
+  Ping-Start:
+    runs-on: ubuntu-latest
+    steps:
+      - run: curl -m 10 --retry 5 ${{ secrets.ping_url }}/start
+
+  integration-check:
+    name: Integration check
+    runs-on: ubuntu-latest
+    env:
+      COMPOSE_URL: https://${{ github.token }}@raw.githubusercontent.com/${{ github.repository }}/${{ github.ref_name }}/docker-compose.yml
+    steps:
+      # Cloudsmith stopped serving the Infisical CLI on 2026-09-16,
+      # its apt repo moved to artifacts-cli.infisical.com.
+      # `shell: bash` adds pipefail: a failed download fails this step.
+      - name: Add infisical repository
+        shell: bash
+        run: curl -1sLf 'https://artifacts-cli.infisical.com/setup.deb.sh' | sudo bash
+      - uses: awalsh128/cache-apt-pkgs-action@v2
+        with:
+          packages: openvpn openvpn-systemd-resolved infisical
+          version: 1.0
+      - name: Write OVPN config
+        run: printf "${{ vars.OVPN_CONFIG }}" > .openvpn-client.ovpn
+      - name: Connect to VPN
+        uses: kota65535/github-openvpn-connect-action@v3
+        with:
+          config_file: .openvpn-client.ovpn
+          client_key: ${{ secrets.OVPN_CLIENT_KEY }}
+      ## Finish  section with VPN connections
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.repository_owner }}
+          password: ${{ github.token }}
+      - name: Execute integration check
+        env:
+          INFISICAL_TOKEN: ${{ secrets.INFISICAL_TOKEN }}
+          INFISICAL_DISABLE_UPDATE_CHECK: true
+        run: |
+          curl --fail -s "$COMPOSE_URL" > docker-compose.yml
+          docker compose pull integration-checker
+          infisical run --env=integration-testing --path=/realtime-changes-event-sender -- docker compose run --rm integration-checker
+
+      - name: Docker down
+        # skip when the job failed before docker-compose.yml was downloaded
+        if: always() && hashFiles('docker-compose.yml') != ''
+        run: docker compose down --volumes --timeout 30
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: Check results
+          path: workdir/
+
+  Ping-Success:
+    runs-on: ubuntu-latest
+    needs:
+      - integration-check
+    steps:
+      - run: curl -m 10 --retry 5 ${{ secrets.ping_url }}
+  Ping-Failure:
+    runs-on: ubuntu-latest
+    if: failure()
+    needs:
+      - integration-check
+    steps:
+      - run: curl -m 10 --retry 5 ${{ secrets.ping_url }}/fail
