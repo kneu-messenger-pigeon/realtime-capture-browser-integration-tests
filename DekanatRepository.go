@@ -58,7 +58,7 @@ func (r *DekanatRepository) GetTeacherWithActiveLesson() *TeacherWithActiveLesso
 			T_PRJURN.DATEZAN,
 			T_PD_CMS.ID,
 			T_PD_CMS.GRP_ID,
-			rtrim(TSTGRP.FNAME) AS NAME,
+			TRIM(TRAILING FROM TSTGRP.FNAME) AS NAME,
 			TPR_COLL.PREDMET,
     		T_PRJURN.HALF,
 			T_PRJURN.ID_TEACH,
@@ -122,7 +122,7 @@ func (r *DekanatRepository) GetTeacherWithActiveLessonInCustomGroup() *TeacherWi
 			T_PRJURN.DATEZAN,
 			0, -- there is no discipline id in custom group
 			T_PRJURN.ID_CG,
-			rtrim(T_CG.FNAME) AS NAME,
+			TRIM(TRAILING FROM T_CG.FNAME) AS NAME,
 			TPR_COLL.PREDMET,
 			T_PRJURN.HALF,
 			T_PRJURN.ID_TEACH,
